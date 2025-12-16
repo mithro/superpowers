@@ -56,7 +56,7 @@ Which would you prefer?
 
 ```bash
 # Check if directory pattern in .gitignore
-grep -q "^\.worktrees/$" .gitignore || grep -q "^worktrees/$" .gitignore
+grep -q "^\.worktrees/?$" .gitignore || grep -q "^worktrees/?$" .gitignore
 ```
 
 **If NOT in .gitignore:**
