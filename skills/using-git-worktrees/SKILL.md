@@ -13,6 +13,23 @@ Git worktrees create isolated workspaces sharing the same repository, allowing w
 
 **Announce at start:** "I'm using the using-git-worktrees skill to set up an isolated workspace."
 
+## Managed vs User-Owned Worktrees
+
+This skill manages worktrees in exactly two locations:
+
+1. **Project-local:** `.worktrees/` (or `worktrees/`) within the repository root
+2. **Global:** `~/.config/superpowers/worktrees/<project-name>/`
+
+**Any worktree outside these locations is user-owned.** Users create their own worktrees for long-lived workspaces (e.g., `~/github/mithro/project-2/` as a worktree of `~/github/mithro/project/`).
+
+**Critical rule:** Never modify, delete, or clean up user-owned worktrees. Only manage worktrees within the two defined locations above.
+
+| Worktree Location | Owner | Can Modify/Delete? |
+|-------------------|-------|-------------------|
+| `.worktrees/<branch>/` | Skill | Yes |
+| `~/.config/superpowers/worktrees/<project>/<branch>/` | Skill | Yes |
+| Any other location | User | **No** |
+
 ## Directory Selection Process
 
 Follow this priority order:
@@ -47,6 +64,49 @@ No worktree directory found. Where should I create worktrees?
 
 Which would you prefer?
 ```
+
+## Working from a User-Created Worktree
+
+When you're operating inside a user-created worktree (not in `.worktrees/` or `~/.config/superpowers/worktrees/`) and need to create new worktrees:
+
+### Detect if in a User Worktree
+
+```bash
+# Get current directory's git root
+current_root=$(git rev-parse --show-toplevel)
+
+# Get the main worktree (original repository location)
+main_worktree=$(git worktree list | head -1 | awk '{print $1}')
+
+# Check if we're in the main worktree or a secondary one
+if [ "$current_root" != "$main_worktree" ]; then
+    echo "Currently in a user-created worktree"
+fi
+```
+
+### Symlink Strategy for Project-Local Worktrees
+
+If configured to use `.worktrees/` and currently in a user worktree, create a symlink so all skill-managed worktrees consolidate at the root repository:
+
+```bash
+# Example layout:
+# ~/github/mithro/hetzner-ansible           <- root repository
+# ~/github/mithro/hetzner-ansible-2         <- user-created worktree
+# ~/github/mithro/hetzner-ansible/.worktrees <- skill-managed worktrees
+# ~/github/mithro/hetzner-ansible-2/.worktrees <- symlink to above
+
+main_worktree=$(git worktree list | head -1 | awk '{print $1}')
+current_root=$(git rev-parse --show-toplevel)
+
+if [ "$current_root" != "$main_worktree" ]; then
+    # We're in a user worktree - symlink .worktrees to root
+    if [ ! -e "$current_root/.worktrees" ]; then
+        ln -s "$main_worktree/.worktrees" "$current_root/.worktrees"
+    fi
+fi
+```
+
+**Why:** This ensures all skill-managed worktrees live under the root repository, regardless of which worktree Claude is operating in. Users can work from any of their worktrees and Claude's worktrees remain consolidated.
 
 ## Safety Verification
 
@@ -152,6 +212,8 @@ Ready to implement <feature-name>
 | Directory not in .gitignore | Add it immediately + commit |
 | Tests fail during baseline | Report failures + ask |
 | No package.json/Cargo.toml | Skip dependency install |
+| Operating in user worktree | Symlink `.worktrees/` to root repo |
+| Worktree outside managed locations | Never modify - user-owned |
 
 ## Common Mistakes
 
@@ -170,6 +232,14 @@ Ready to implement <feature-name>
 **Hardcoding setup commands**
 - **Problem:** Breaks on projects using different tools
 - **Fix:** Auto-detect from project files (package.json, etc.)
+
+**Deleting or modifying user-owned worktrees**
+- **Problem:** Destroys user's long-lived workspaces, loses their work
+- **Fix:** Only manage worktrees in `.worktrees/` or `~/.config/superpowers/worktrees/`
+
+**Creating .worktrees directory in user worktree**
+- **Problem:** Scatters worktrees across multiple locations, creates confusion
+- **Fix:** Symlink to root repository's `.worktrees/` instead
 
 ## Example Workflow
 
@@ -190,17 +260,21 @@ Ready to implement auth feature
 ## Red Flags
 
 **Never:**
+- Modify, delete, or clean up worktrees outside `.worktrees/` or `~/.config/superpowers/worktrees/`
 - Create worktree without .gitignore verification (project-local)
 - Skip baseline test verification
 - Proceed with failing tests without asking
 - Assume directory location when ambiguous
 - Skip CLAUDE.md check
+- Create `.worktrees/` directly in a user worktree (symlink to root instead)
 
 **Always:**
+- Respect user-owned worktrees as off-limits
 - Follow directory priority: existing > CLAUDE.md > ask
 - Verify .gitignore for project-local
 - Auto-detect and run project setup
 - Verify clean test baseline
+- Symlink `.worktrees/` when operating from a user-created worktree
 
 ## Integration
 
